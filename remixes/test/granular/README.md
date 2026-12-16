@@ -1,34 +1,10 @@
 # Granular source gate
 
-This test remix carries the optional `GRANULAR` FLEX source engine and the
-stock effects. Assign a FLEX sample whose filename begins `GRAN` (case
-insensitive) to a track. The playback page then exposes `PTCH`, `SCAN`,
-`SIZE`, `SPEED`, `DENS`, and `SCAT`; all other FLEX samples keep the stock
-renderer and page.
+This test remix carries the `GRANULAR` sample machine (`MACHINES` client `'G','R',1`, `slot=True`) and the fourteen stock effects. Choose `GRANULAR` from a track's machine list and press `RIGHT` in `SRC SETUP` to pick any FLEX pool slot (`1`–`128`) or track recorder buffer (`R1`–`R8`, slots `128`–`135`), or assign a `GRAN*`-named FLEX sample on an unsigned FLEX track.
 
-The engine starts a grain stream on each sequencer trigger and continues
-spawning while the stock FLEX voice is alive. Existing parameter locks, LFOs,
-and scenes feed the playback record used by FLEX. `SCAN` chooses the initial
-scan point; `SPEED` moves the scan cursor independently from `PTCH`; `SIZE`
-sets grain length; `DENS` selects one through four overlapping grains; `SCAT`
-randomizes grain starts around the scan point. `PTCH` retains stock FLEX's
-five raw units per semitone: raw 64 unity, 4/124 one octave down/up, 0.5x
-to 2x.
+The playback page exposes `PTCH`, `SCAN`, `SIZE`, `SPEED`, `DENS`, and `SCAT`, while `SRC SETUP` adds `REV` (reverse grains) and `SREV` (reverse scan) beside `LOOP`. Each sequencer trigger starts a stream of up to four overlapping Hann-windowed grains through the stock page-aware pool walker (`0x4009499c`), tracking growing `R1`–`R8` recordings live across tracks and cores. All other FLEX tracks keep the stock renderer and page.
 
-The linked-code gate exercises mono/stereo 16-/24-bit reads across synthetic
-pool pages, descriptor layout, and grain scheduling under Unicorn. The stock pool walker is called directly
-at `0x4009499c`; sample formats are read from the stock pool's 44-byte slot
-record. Loaded 24-bit samples are reduced to 16-bit before interpolation.
-The registered firmware gate uses a firmware-generated project and synthetic
-WAVs, with actual pool reads, sequencer, both DSP cores and MAIN L/R.
-See [the module](../../../modules/granular/README.md) for measured pitch,
-control, lifecycle, clipping/tone-integrity and capture-phase qualifications.
-The mutable C state is serialized as explicit zero-initialized data; the
-linked and loader gates reject missing boot bytes.
-
-The registered image gate checks 27 firmware cases across pitch, formats,
-controls, lifecycle, stock identity, isolated FX1 comparison and unclipped
-four-reference MAIN output.
+See [`modules/granular/README.md`](../../../modules/granular/README.md) for control mappings, envelope normalization, live recorder buffer behavior, and resource claims.
 
 ## Reproduce
 

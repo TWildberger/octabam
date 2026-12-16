@@ -35,8 +35,9 @@ them back to FLEX.
    `<prefix>_mc_tick` and `<prefix>_mc_keep` when named.
 4. Where the client needs its row, read `<prefix>_mc_row`.
 
-DRUMMER (`modules/drummer/adapter.c`) and ANALOG BD
-(`modules/analog-bassdrum/control.c`) are the reference clients.
+DRUMMER (`modules/drummer/adapter.c`), ANALOG BD
+(`modules/analog-bassdrum/control.c`) and GRANULAR
+(`modules/granular/granular.c`) are the clients.
 
 ## How it works
 

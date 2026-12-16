@@ -27,7 +27,7 @@ REMIX = Remix(
     ),
     doc="The four-grain FLEX source engine and stock effects.",
     modules=(
-        "GRANULAR",
+        "GRANULAR", "MACHINES",
         "FILTER", "EQUALIZER", "DJ EQ", "PHASER", "FLANGER",
         "CHORUS", "SPATIALIZER", "COMB FILTER", "COMPRESSOR", "LO-FI",
         "DELAY", "PLATE REV", "SPRING REV", "DARK REV",

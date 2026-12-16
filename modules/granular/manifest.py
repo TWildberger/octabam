@@ -1,15 +1,17 @@
-"""Four-grain FLEX source engine using the stock sample pool."""
+"""Four-grain sample machine and FLEX source engine using the stock sample pool."""
 from remix.schema import Category, Detour, Evidence, Gate, Kind, Level, Linked, Module, SymbolRef
+
+_ARENA = (("ARENA_BASE", 0x40A955E0),)
 
 MODULE = Module(
     name="granular",
     key="GRANULAR",
     kind=Kind.CF_PATCH,
-    requires=("MEMORY",),
+    requires=("MEMORY", "MACHINES"),
     category=Category.MACHINES,
     author="TWildberger",
     author_url="https://github.com/TWildberger",
-    doc="Four-grain sample source on FLEX tracks whose sample name begins GRAN.",
+    doc="Four-grain sample machine on any FLEX slot or R1-R8 recorder buffer, with Hann grain windowing and reverse grain/scan controls (also on FLEX GRAN* samples).",
     evidence=(
         Evidence(
             Level.UNIT,
@@ -29,10 +31,12 @@ MODULE = Module(
             Level.EMULATOR,
             ref="tools/verify/verify_granular_port.py",
             note=(
-                "Linked ABI/arithmetic and serialized initialization (verify_granular.py), actual DRAM boot, "
-                "and 27-case generated-project firmware audio under the ColdFire port: musical pitch, "
-                "true mono/stereo 16/24-bit pools, pitch locks/scenes/LFO, retrigger/Stop, stock identity "
-                "and unclipped four-reference MAIN output."
+                "Linked ABI/arithmetic, Hann partition-of-unity windowing, reverse grain/scan, MACHINES "
+                "client signing ('G','R',1), live R1-R8 recorder buffers and serialized initialization "
+                "(verify_granular.py), actual DRAM boot, and 31-case generated-project firmware audio "
+                "under the ColdFire port: musical pitch, mono/stereo 16/24-bit pools, live R1 capture, "
+                "signed non-GRAN FLEX samples, reverse grain/scan, pitch locks/scenes/LFO, retrigger/Stop, "
+                "stock identity and unclipped four-reference MAIN output."
             ),
         ),
     ),
@@ -41,6 +45,7 @@ MODULE = Module(
             "gr_engine",
             "modules/granular/granular.s",
             dram=True,
+            defsyms=_ARENA,
             boot_mutable=(
                 ("gr_state", 8 * (13 * 4 + 4 * 9 * 4)),
                 ("gr_page_descriptor", 0x192),
@@ -55,7 +60,7 @@ MODULE = Module(
             0x40004008,
             "gr_engine",
             "gr_render",
-            note="FLEX source renderer: GRAN*-named samples use the granular engine",
+            note="FLEX source renderer: GRANULAR machine tracks and GRAN*-named samples use the granular engine",
         ),
     ),
     detours=(
@@ -64,7 +69,7 @@ MODULE = Module(
             bytes.fromhex("20300c006002"),
             "gr_hooks",
             "gr_page",
-            "FLEX playback page resolver: clone and relabel the controls for GRAN* samples",
+            "FLEX playback page resolver: clone and relabel the controls for GRAN* samples on unsigned FLEX tracks",
             kind="jmp",
         ),
     ),

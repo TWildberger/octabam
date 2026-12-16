@@ -53,6 +53,10 @@ class Case:
     frames: int = 2000
     tracks: tuple[tuple[int, bool], ...] = ((0, True),)
     effect_load: bool = False
+    signed: bool = False
+    recorder_live: bool = False
+    rev: int = 0
+    srev: int = 0
 
 
 CASES = {
@@ -84,6 +88,11 @@ CASES = {
         Case("four-stock", STOCK_DEFAULTS,
              tracks=((0, False), (1, False), (4, False), (5, False))),
         Case("four-tracks", tracks=((0, True), (1, True), (4, True), (5, True))),
+        Case("machine-signed", (4, 0, 127, 0, 0, 0), signed=True),
+        Case("recorder-live", (4, 0, 127, 0, 0, 0), frames=4000,
+             tracks=((4, True),), signed=True, recorder_live=True),
+        Case("grain-reverse", (64, 0, 127, 0, 0, 0), rev=1),
+        Case("scan-reverse", (64, 0, 127, 64, 0, 0), frames=5000, srev=1),
         Case("bus-sends", frames=4000, tracks=((0, True), (4, True)), effect_load=True),
         Case("effects-stock", frames=4000, tracks=((0, True), (4, True)), effect_load=True),
         Case("effects", frames=4000, tracks=((0, True), (4, True)), effect_load=True),
@@ -177,14 +186,30 @@ def prepare_project(template: pathlib.Path, dest: pathlib.Path, case: Case,
                     data[page + 6:page + 12] = bytes((0, 127, 127, 64, 64, 127))
                 for track, granular in case.tracks:
                     data[base + otp.MTYPE_OFF + track] = 1
-                    slot = 0 if granular or len(samples) == 1 else 1
+                    if case.recorder_live:
+                        slot = 128
+                    else:
+                        slot = 0 if granular or len(samples) == 1 else 1
                     data[base + 0x2D4 + track * 5] = slot
                     controls = case.controls if granular else STOCK_DEFAULTS
                     at = base + source.VALUES_OFF + track * 30 + 6
                     data[at:at + 6] = bytes(controls)
+                    sig_at = base + 9 + 0x3C + track * 30
+                    data[sig_at:sig_at + 3] = (
+                        b"GR\x01" if (granular and case.signed) else b"\x00\x00\x00"
+                    )
                     setup = base + source.SETUP_OFF + track * 30 + 6
-                    data[setup] = 1
-                    data[setup + 4] = 0
+                    data[setup] = 2 if case.recorder_live else 1
+                    data[setup + 3] = case.rev if granular else 0
+                    data[setup + 4] = case.srev if granular else 0
+                if case.recorder_live:
+                    rec0 = base + otp.REC_SETUP_OFF
+                    data[rec0 + 0] = 1   # INAB = A B
+                    data[rec0 + 1] = 0   # INCD = -
+                    data[rec0 + 2] = 15  # RLEN = 16 steps
+                    data[rec0 + 3] = 1   # TRIG = ONE2
+                    data[rec0 + 4] = 0   # SRC3 = -
+                    data[rec0 + 5] = 0   # LOOP = OFF
                 if case.name == "lfo":
                     page = base + 9 + 0x11A
                     data[page] = 48
@@ -207,10 +232,16 @@ def prepare_project(template: pathlib.Path, dest: pathlib.Path, case: Case,
                     data[at + 0x59:at + 0x59 + 64 * 32] = b"\xff" * (64 * 32)
                 for track, _ in case.tracks:
                     at = otp.trac_off(pattern, track)
-                    data[at + 7] = 1
+                    if case.recorder_live:
+                        data[at + 7] = 1 << 2  # PLAY trig on step 3 (after R1 records 2 steps)
+                    else:
+                        data[at + 7] = 1
                     if case.name == "locks":
                         data[at:at + 8] = ((1 << 0) | (1 << 4) | (1 << 8)).to_bytes(8, "big")
                         data[at + 0x59 + 4 * 32] = 124
+                if case.recorder_live:
+                    rec_trac = otp.trac_off(pattern, 0)
+                    data[rec_trac + 0x20 + 7] = 1  # T1 REC1 (INAB) trig on step 1
         otp._bank_write(dest, int(bank.stem[4:]), mutate, guard=False)
 
 
@@ -277,10 +308,11 @@ def measure(case: Case, work: pathlib.Path, image: pathlib.Path,
     expected = (bank[otp.PART_BASE + otp.FX1_OFF:otp.PART_BASE + otp.FX1_OFF + 8]
                 + bank[otp.PART_BASE + otp.FX2_OFF:otp.PART_BASE + otp.FX2_OFF + 8])
     used_demand = [record for record in demand if case.effect_load and record["id"] in expected]
+    pool_dump_base = POOL + (128 * POOL_STRIDE if case.recorder_live else 0)
     dumps = [
         f"{symbols['gr_state']:#x},{STATE_SIZE * 8}={work / 'gr_state.bin'}",
         f"{symbols['gr_page_descriptor']:#x},402={work / 'descriptor.bin'}",
-        f"{POOL:#x},{POOL_STRIDE * 2}={work / 'pool.bin'}",
+        f"{pool_dump_base:#x},{POOL_STRIDE * 2}={work / 'pool.bin'}",
         f"0x80000810,576={work / 'lanes.bin'}",
         f"0x80000ec4,16={work / 'ids.bin'}",
     ]
@@ -291,8 +323,11 @@ def measure(case: Case, work: pathlib.Path, image: pathlib.Path,
         "--main-level", "64", "--audio-out", str(work / "port"),
         "--mem-dump", ";".join(dumps),
     ]
+    if case.recorder_live:
+        command += ["--audio-in", "tones"]
     if any(granular for _, granular in case.tracks):
-        command += ["--step", f"-:call:{symbols['gr_resolve_page']:#x},0x400d31ae,0x400e21e0,0,0"]
+        first_track = case.tracks[0][0]
+        command += ["--step", f"-:call:{symbols['gr_resolve_page']:#x},0x400d31ae,0x400e21e0,0,{first_track}"]
     if len(case.tracks) > 1 or case.name == "passthrough":
         command += ["--block-dump", str(work / "blocks.bin")]
     if case.name == "stop":
@@ -351,9 +386,14 @@ def measure(case: Case, work: pathlib.Path, image: pathlib.Path,
                 descriptor[:9] == original[:9] and descriptor[0x142:] == original[0x142:]
                 and descriptor[9:18] == b"GRANULAR\0")
         flags, count = struct.unpack_from(">I", pools)[0], struct.unpack_from(">I", pools, 16)[0]
-        require(f"{case.name}: firmware loaded the requested sample format",
-                (flags & 3) == ((2 if case.bits == 16 else 0) | (case.channels - 1))
-                and count == FRAMES, f"flags={flags:#x}, frames={count}")
+        if case.recorder_live:
+            require("recorder-live: R1 pool buffer captured live stereo frames",
+                    (flags & 1) == 1 and count >= 32000,
+                    f"flags={flags:#x}, frames={count}")
+        else:
+            require(f"{case.name}: firmware loaded the requested sample format",
+                    (flags & 3) == ((2 if case.bits == 16 else 0) | (case.channels - 1))
+                    and count == FRAMES, f"flags={flags:#x}, frames={count}")
     track_audio = {}
     if len(case.tracks) > 1 or case.name == "passthrough":
         classes = blockdump.classes(blockdump.read(work / "blocks.bin"))
@@ -402,6 +442,7 @@ def tone_residual(result: dict, frequency: float, channel: int) -> float:
 
 def comparisons(bus: bool) -> dict[str, str]:
     return {"density": "density-one", "size": "density", "scatter": "scan",
+            "grain-reverse": "pitch-unity",
             "bus-sends": "two-tracks", "effects-stock": "two-tracks",
             "effects": "bus-sends" if bus else "effects-stock"}
 
@@ -439,6 +480,33 @@ def validate(case: Case, result: dict, prior: dict[str, dict]) -> dict:
         tone(result, 600, 1.15, 1.45)
         if case.name == "retrigger":
             tone(result, 300, 2.25, 2.55)
+    elif case.name == "machine-signed":
+        metrics["pitch_hz"] = [tone(result, 330, channel=0),
+                               tone(result, 495, channel=1)]
+        active, slot = struct.unpack_from(">II", result["state"], 0)
+        require("machine-signed: signed GR track plays non-GRAN FLEX sample",
+                active == 1 and slot == 0, f"active={active}, slot={slot}")
+    elif case.name == "recorder-live":
+        metrics["pitch_hz"] = [tone(result, 750, 0.55, 0.95, channel=0),
+                               tone(result, 1000, 0.55, 0.95, channel=1)]
+        active, slot, rec_frames = struct.unpack_from(">III", result["state"], 4 * STATE_SIZE)
+        require("recorder-live: T5 granularizes live R1 buffer (slot 128) across cores",
+                active == 1 and slot == 128 and rec_frames >= 32000,
+                f"active={active}, slot={slot}, sample_frames={rec_frames}")
+    elif case.name == "grain-reverse":
+        metrics["pitch_hz"] = [tone(result, 300, channel=0),
+                               tone(result, 450, channel=1)]
+        scatter_flags = struct.unpack_from(">I", result["state"], 9 * 4)[0]
+        require("grain-reverse: renderer latched REV flag",
+                (scatter_flags & 0x100) != 0, f"scatter_flags={scatter_flags:#x}")
+    elif case.name == "scan-reverse":
+        tone(result, 600, 0.25, 0.55, channel=0)
+        tone(result, 900, 0.25, 0.55, channel=1)
+        tone(result, 300, 1.15, 1.45, channel=0)
+        tone(result, 450, 1.15, 1.45, channel=1)
+        scatter_flags = struct.unpack_from(">I", result["state"], 9 * 4)[0]
+        require("scan-reverse: renderer latched SREV flag",
+                (scatter_flags & 0x200) != 0, f"scatter_flags={scatter_flags:#x}")
     elif case.name == "scan-end":
         end = round(1.4 * SR)
         require("scan-end: audio becomes exactly silent after the bounded grain tail",
@@ -611,8 +679,9 @@ def main() -> int:
         case = CASES[name]
         directory = work / name
         directory.mkdir()
-        samples = [directory / ("GRAN_SOURCE.wav" if case.tracks[0][1] else "NORMAL.wav")]
-        make_sample(samples[0], case.bits, case.channels, not case.tracks[0][1])
+        use_normal = (not case.tracks[0][1]) or case.name == "machine-signed"
+        samples = [directory / ("NORMAL.wav" if use_normal else "GRAN_SOURCE.wav")]
+        make_sample(samples[0], case.bits, case.channels, use_normal)
         if any(not granular for _, granular in case.tracks) and case.tracks[0][1]:
             samples.append(directory / "NORMAL.wav")
             make_sample(samples[1], case.bits, case.channels, True)

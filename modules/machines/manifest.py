@@ -21,6 +21,7 @@ FLEX = 1
 CLIENTS = (
     ("DRUMMER", "dr", b"DR\x01", "DRUMMER", FLEX, True, ("page", "tick", "keep")),
     ("ANALOG BD", "ab", b"AB\x01", "ANALOG BD", FLEX, False, ("page",)),
+    ("GRANULAR", "gr", b"GR\x01", "GRANULAR", FLEX, True, ("page",)),
 )
 HOOKS = ("page", "tick", "keep")
 # PB_TABLE (0x400d5f38) has slots 0..6 and a spare zero word at 0x400d5f54; the FX1 table
